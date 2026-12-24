@@ -38,6 +38,12 @@ namespace Renci.SshNet.Security
         public override void Start(Session session, KeyExchangeInitMessage message, bool sendClientInitMessage)
         {
             base.Start(session, message, sendClientInitMessage);
+            Initialize();
+            StartImpl();
+        }
+
+        protected virtual void Initialize()
+        {
 #if NET10_0
             if (System.OperatingSystem.IsWindowsVersionAtLeast(10))
             {
@@ -54,8 +60,6 @@ namespace Renci.SshNet.Security
             {
                 _impl = new BouncyCastleImpl();
             }
-
-            StartImpl();
         }
 
         /// <summary>

@@ -5,7 +5,7 @@ namespace Renci.SshNet.Security
 {
     internal sealed partial class KeyExchangeMLKem768X25519Sha256
     {
-        private sealed class MLKemBclImpl : Impl
+        private sealed class BclMLKemImpl : Impl
         {
             private MLKem _mlkem;
 

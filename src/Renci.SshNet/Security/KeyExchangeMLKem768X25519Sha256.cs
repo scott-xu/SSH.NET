@@ -11,6 +11,11 @@ namespace Renci.SshNet.Security
 {
     internal sealed partial class KeyExchangeMLKem768X25519Sha256 : KeyExchangeECCurve25519
     {
+#if NETFRAMEWORK || NET11_0_OR_GREATER
+#pragma warning disable SYSLIB5006 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
+        private BclCompositeMLKemImpl _compositeMLKemImpl;
+#pragma warning restore SYSLIB5006 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
+#endif
         private Impl _mlkemImpl;
 
         /// <summary>
@@ -33,26 +38,52 @@ namespace Renci.SshNet.Security
         }
 
         /// <inheritdoc/>
+        protected override void Initialize()
+        {
+#if NETFRAMEWORK || NET11_0_OR_GREATER
+#pragma warning disable SYSLIB5006 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
+            if (CompositeMLKem.IsAlgorithmSupported(CompositeMLKemAlgorithm.MLKem768WithX25519))
+            {
+                _compositeMLKemImpl = new BclCompositeMLKemImpl();
+            }
+            else
+#pragma warning restore SYSLIB5006 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
+#endif
+            {
+                if (MLKem.IsSupported)
+                {
+                    _mlkemImpl = new BclMLKemImpl();
+                }
+                else
+                {
+                    _mlkemImpl = new MLKemBouncyCastleImpl();
+                }
+
+                base.Initialize();
+            }
+        }
+
+        /// <inheritdoc/>
         protected override void StartImpl()
         {
             Session.RegisterMessage("SSH_MSG_KEX_HYBRID_REPLY");
 
             Session.KeyExchangeHybridReplyMessageReceived += Session_KeyExchangeHybridReplyMessageReceived;
 
-            if (MLKem.IsSupported)
+#if NETFRAMEWORK || NET11_0_OR_GREATER
+            if (_compositeMLKemImpl != null)
             {
-                _mlkemImpl = new MLKemBclImpl();
+                _clientExchangeValue = _compositeMLKemImpl.GenerateClientPublicKey();
             }
             else
+#endif
             {
-                _mlkemImpl = new MLKemBouncyCastleImpl();
+                var mlkem768PublicKey = _mlkemImpl.GenerateClientPublicKey();
+
+                var x25519PublicKey = _impl.GenerateClientPublicKey();
+
+                _clientExchangeValue = mlkem768PublicKey.Concat(x25519PublicKey);
             }
-
-            var mlkem768PublicKey = _mlkemImpl.GenerateClientPublicKey();
-
-            var x25519PublicKey = _impl.GenerateClientPublicKey();
-
-            _clientExchangeValue = mlkem768PublicKey.Concat(x25519PublicKey);
 
             SendMessage(new KeyExchangeHybridInitMessage(_clientExchangeValue));
         }
@@ -100,18 +131,37 @@ namespace Renci.SshNet.Security
             _hostKey = hostKey;
             _signature = signature;
 
+#if NETFRAMEWORK || NET11_0_OR_GREATER
+#pragma warning disable SYSLIB5006 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
+            if (serverExchangeValue.Length != CompositeMLKemAlgorithm.MLKem768WithX25519.CiphertextSizeInBytes)
+
+#pragma warning restore SYSLIB5006 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
+#else
             if (serverExchangeValue.Length != MLKemAlgorithm.MLKem768.CiphertextSizeInBytes + X25519PublicKeyParameters.KeySize)
+
+#endif
             {
                 throw new SshConnectionException(
                     string.Format(CultureInfo.CurrentCulture, "Bad S_Reply length: {0}.", serverExchangeValue.Length),
                     DisconnectReason.KeyExchangeFailed);
             }
 
-            var mlkemSecret = _mlkemImpl.CalculateAgreement(serverExchangeValue);
+            byte[] agreement;
+#if NETFRAMEWORK || NET11_0_OR_GREATER
 
-            var x25519Agreement = _impl.CalculateAgreement(serverExchangeValue.Take(MLKemAlgorithm.MLKem768.CiphertextSizeInBytes, X25519PublicKeyParameters.KeySize));
+            if (_mlkemImpl != null)
+            {
+                agreement = _mlkemImpl.CalculateAgreement(serverExchangeValue);
+            }
+            else
+#endif
+            {
+                var mlkemSecret = _mlkemImpl.CalculateAgreement(serverExchangeValue);
+                var x25519Agreement = _impl.CalculateAgreement(serverExchangeValue.Take(MLKemAlgorithm.MLKem768.CiphertextSizeInBytes, X25519PublicKeyParameters.KeySize));
+                agreement = mlkemSecret.Concat(x25519Agreement);
+            }
 
-            SharedKey = SHA256.HashData(mlkemSecret.Concat(x25519Agreement));
+            SharedKey = SHA256.HashData(agreement);
         }
 
         protected override void Dispose(bool disposing)
